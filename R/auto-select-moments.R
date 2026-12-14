@@ -40,7 +40,7 @@
 }
 
 # Resolve `newformula` / `which.params`. If the caller supplied either, stay in
-# manual mode for now (legacy default for other param). If both are NULL,
+# manual mode (legacy default). If both are NULL,
 # auto-derive from the moments that contain `rm.term`: adjust exactly those and
 # freeze the rest
 

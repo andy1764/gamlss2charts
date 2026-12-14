@@ -53,9 +53,11 @@ split_site <- function(d, new = "siteNEW") {
 
 # Score the unseen-site fit both ways (centile and quantile-residual / z-score)
 # with the shared adjust=TRUE / rm.term="site" settings the agreement tests use.
-score_both <- function(fitB, newdata, newformula, which.params, refdata = newdata) {
+# `...` passes extra args through, e.g. `traindata` for gamlss fits.
+score_both <- function(fitB, newdata, newformula, which.params, refdata = newdata, ...) {
   common <- list(fitB, newdata = newdata, refdata = refdata, adjust = TRUE,
-                 rm.term = "site", newformula = newformula, which.params = which.params)
+                 rm.term = "site", newformula = newformula, which.params = which.params,
+                 ...)
   list(cent  = do.call(predict_score, c(common, type = "cent")),
        quant = do.call(predict_score, c(common, type = "quantile")))
 }

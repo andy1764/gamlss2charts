@@ -13,11 +13,11 @@ predict_score(object, ...)
   object,
   newdata,
   refdata = NULL,
-  type = c("cent", "resid", "zscore", "quantile", "parameter"),
-  adjust = TRUE,
+  type = c("cent", "resid", "zscore", "quantile", "parameter", "logLik", "model"),
   rm.term = NULL,
-  newformula = NULL,
-  which.params = NULL
+  adjust = TRUE,
+  which.params = NULL,
+  newformula = NULL
 )
 
 \method{predict_score}{gamlss}(
@@ -38,7 +38,7 @@ predict_score(object, ...)
   refdata = NULL,
   feat,
   family,
-  type = c("cent", "resid", "zscore", "quantile", "parameter"),
+  type = c("cent", "resid", "zscore", "quantile", "parameter", "logLik", "model"),
   adjust = TRUE,
   rm.term = NULL,
   newformula = y ~ offset(mu) | offset(sigma),
@@ -56,23 +56,23 @@ healthy individuals. Can overlap with \code{newdata}. If NULL, uses newdata}
 
 \item{type}{Type of score to compute. See Details}
 
-\item{adjust}{Whether to fit adjustment parameters on the new data (e.g.
-getting batch adjustments for a new site)}
-
 \item{rm.term}{String indicating factor to remove from original model fit,
 usually a batch variable (e.g. setting random effects to zero)}
 
-\item{newformula}{If \code{adjust=TRUE}, adjustment fit uses this formula. Need to
-include offset terms for desired parameter, e.g. y ~ offset(mu) uses fitted
-mu values from \code{object} fit, y ~ offset(mu) | offset(sigma) uses fitted
-mu and sigma values from \code{object}. If \code{NULL} (the default) AND
-\code{which.params} is also \code{NULL}, it is derived automatically. See Details}
+\item{adjust}{Whether to fit adjustment parameters on the new data (e.g.
+getting batch adjustments for a new site)}
 
 \item{which.params}{Parameters to adjust. If \code{NULL} (the default) AND
-\code{newformula} is also \code{NULL}, defaults to the moments that contain \code{rm.term}.}
+\code{newformula} is also \code{NULL}, defaults to the moments that contain
+\code{rm.term}. Ignored if \code{newformula} is specified.}
 
-\item{traindata}{Data originally used to fit \code{object} (\code{gamlss} method only,
-see Details).}
+\item{newformula}{If \code{adjust=TRUE}, adjustment fit uses this formula. If
+\code{NULL} (recommended), it is derived automatically from \code{which.params} or
+\code{rm.term}. If specified, overrides automatic generation. See Details.}
+
+\item{traindata}{Data originally used to fit \code{object} (\code{gamlss} method only).
+Needed when \link[gamlss]{predict.gamlss} cannot find it from the model's
+call, e.g. when the fit was made inside a function. See Details.}
 }
 \value{
 Vector of scores of length equal to number of rows in \code{newdata}
@@ -84,37 +84,28 @@ the new dataset (e.g. adjusting for batch effects). Adjustment model is fit
 using reference data input as \code{refdata} and specified in \code{newformula}.
 }
 \details{
-When \code{adjust=FALSE}, essentially the same as \link[gamlss2]{predict.gamlss2}.
-When \code{adjust=TRUE}, fixes the predictions from \code{object} as offsets for an
-adjustment model. These offsets need to be specified in \code{newformula}. Then,
-the adjustment model is fit, adjustment parameters are combined with the
-offsets for \code{which.params}, and scores are computed. By default, both the
-batch offset formula (\code{newformula}) and parameters to adjust (\code{which.params})
-are derived automatically from model object. Supplying either \code{newformula} or
-\code{which.params} disables auto-derivation and the other falls back to its legacy
-mu/sigma default (NOTE: should be updated!). See references for more details.
+When \code{adjust=FALSE}, essentially the same as \link[gamlss2]{predict.gamlss2}
+or \link[gamlss]{predict.gamlss}. When \code{adjust=TRUE}, estimates an adjustment
+model using \code{refdata}. By default, the adjustment model includes all model
+parameters that originally included \code{rm.term} (usually a batch
+variable) or the parameters specified via \code{which.params}. A formula can be
+supplied via \code{newformula}, but this should be done with caution.
 
-For \link[gamlss]{gamlss} fits with \code{adjust=TRUE}, the batch term
-\code{rm.term} may be a fixed factor, a smooth, or a \link[gamlss]{random} effect:
-offsets set \code{rm.term} to its baseline (the population mean for a centered
-random effect, the reference level for a fixed factor) and its site-specific
-shift is re-estimated by the adjustment model. Because the adjustment model's
-intercept absorbs any constant baseline difference, the choice of baseline does
-not affect \code{adjust=TRUE} scores. (With \code{adjust=FALSE}, random effects are not
-supported, since predicting an unseen level returns \code{NA}.) If passing data with
-levels already included in the training data, \code{rm.term} and \code{adjust} will
-throw out the model's fitted batch estimate and recompute the offset.
+For \link[gamlss]{gamlss} fits, every term involving
+\code{rm.term} is dropped from the predictions: a random effect is set to the
+population mean (0), and a fixed factor's coded columns are set to zero (its
+reference level under the default treatment contrasts), as the
+\link[gamlss2]{gamlss2} method does for main effects. With \code{adjust=TRUE} the
+site-specific shift is then estimated by the adjustment model. If
+\code{newdata} contains levels of \code{rm.term} that were seen in training, their
+fitted effects are still dropped, and with \code{adjust = TRUE} the shift is
+re-estimated from \code{newdata} as if they were a new batch.
 
-By default a \link[gamlss]{gamlss} fit is scored WITHOUT the original fitting
-data whenever possible: batch-baseline offsets are rebuilt from the parametric coefficients,
-the stored spline coefficients and interpolation functions, and the stored
-per-level random-effect BLUPs (levels unseen in the fit default to the
-population value 0). This is exact for \code{adjust=TRUE} (any fixed-factor baseline
-difference is absorbed by the adjustment model). Some \link[gamlss]{gamlss} smoother types
-(\code{cs()}, \code{ps()}, \code{ga()}/\code{s()}, ...) are not supported, so models with such smooths
-outside \code{rm.term} (which is dropped) need \code{traindata}. (This concerns only the \link[gamlss]{gamlss}
-method; \link[gamlss2]{gamlss2} fits predict their \code{s()}/\code{ga()} smooths without the
-original data natively.)
+The \link[gamlss]{gamlss} method predicts through \link[gamlss]{predict.gamlss},
+which refits smooth terms and so needs the original fitting data. It is found
+from the model's call, or can be passed as \code{traindata}. To score a
+\link[gamlss]{gamlss} fit without the original data, predict its parameters
+elsewhere and pass them as a \code{list} (see below).
 
 Lists of parameters can be provided as \code{object}. The list needs to have names \code{new}
 and/or \code{ref}, where parameters correspond to \code{newdata} and \code{refdata}
@@ -125,6 +116,10 @@ For \code{type="cent"}, this is called out-of-sample centile scoring.
 \code{type="resid"} returns the residuals and \code{type="zscore"} returns z-scores.
 \code{type="quantile"} returns the quantile residuals (matching centile scores to
 an N(0,1) distribution). \code{type="parameter"} returns the fitted parameters.
+\code{type="logLik"} returns the log-likelihood of \code{newdata} under the scored
+parameters, summed over observations. \code{type="model"} returns the fitted
+adjustment model and requires \code{adjust=TRUE}. The latter two \code{type}s are
+currently implemented for the \code{gamlss2} and \code{list} methods only.
 }
 \examples{
 train <- iris[1:100,]

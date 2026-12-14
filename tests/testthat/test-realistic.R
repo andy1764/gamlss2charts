@@ -26,7 +26,7 @@ test_that("Realistic: BCTo with pb(x) + z + random(site)", {
 
   fitB  <- gamlss(form, sigma.formula = ~ pb(x) + z + gamlss::random(site), family = BCTo,
                   data = train, trace = FALSE)
-  b <- score_both(fitB, new, NULL, NULL)
+  b <- score_both(fitB, new, NULL, NULL, traindata = train)
   # looser tolerances: small siteNEW n + random-effect shrinkage, and the z-scale
   # is wider than [0,1]. Checks centiles AND z-scores (quantile residuals).
   expect_agree(centA, b$cent, cor_min = 0.98, max_diff = 0.12, mean_diff = 0.06,

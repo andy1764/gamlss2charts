@@ -19,11 +19,11 @@
 #'  `rm.term`. Ignored if `newformula` is specified.
 #' @param newformula If `adjust=TRUE`, adjustment fit uses this formula. If
 #'  `NULL` (recommended), it is derived automatically from `which.params` or
-#'  `rm.term`. If specified, overrides automatic generation (NOT recommended).
-#'  See Details.
+#'  `rm.term`. If specified, overrides automatic generation. See Details.
 #' @param type Type of score to compute. See Details
-#' @param traindata Data originally used to fit `object` (`gamlss` method only,
-#'   see Details).
+#' @param traindata Data originally used to fit `object` (`gamlss` method only).
+#'   Needed when \link[gamlss]{predict.gamlss} cannot find it from the model's
+#'   call, e.g. when the fit was made inside a function. See Details.
 #'
 #' @return Vector of scores of length equal to number of rows in `newdata`
 #' @export
@@ -31,37 +31,26 @@
 #' @details
 #' When `adjust=FALSE`, essentially the same as \link[gamlss2]{predict.gamlss2}
 #' or \link[gamlss]{predict.gamlss}. When `adjust=TRUE`, estimates an adjustment
-#' model using `refdata`. By default, the adjustment model includes all
+#' model using `refdata`. By default, the adjustment model includes all model
 #' parameters that originally included `rm.term` (usually a batch
 #' variable) or the parameters specified via `which.params`. A formula can be
-#' supplied via `newformula`, but this is NOT recommended since offsets need to
-#' be carefully specified. For example, for a normal family fit,
-#' `y ~ offset(mu) | offset(sigma)` will adjust mu and sigma.
-#' `y ~ offset(mu) | offset(sigma) - 1` will adjust mu and use original sigma.
-#' `y ~ offset(mu)` will adjust mu and NOT use the original sigma.
-#' The latter case is unadvisable, and will lead to poor results.
+#' supplied via `newformula`, but this should be done with caution.
 #'
-#' For \link[gamlss]{gamlss} fits with `adjust=TRUE`, the batch term
-#' `rm.term` may be a fixed factor, a smooth, or a \link[gamlss]{random} effect:
-#' offsets set `rm.term` to its baseline (the population mean for a centered
-#' random effect, the reference level for a fixed factor) and its site-specific
-#' shift is re-estimated by the adjustment model. Because the adjustment model's
-#' intercept absorbs any constant baseline difference, the choice of baseline does
-#' not affect `adjust=TRUE` scores. (With `adjust=FALSE`, random effects are not
-#' supported, since predicting an unseen level returns `NA`.) If passing data with
-#' levels already included in the training data, `rm.term` and `adjust` will
-#' throw out the model's fitted batch estimate and recompute the offset.
+#' For \link[gamlss]{gamlss} fits, every term involving
+#' `rm.term` is dropped from the predictions: a random effect is set to the
+#' population mean (0), and a fixed factor's coded columns are set to zero (its
+#' reference level under the default treatment contrasts), as the
+#' \link[gamlss2]{gamlss2} method does for main effects. With `adjust=TRUE` the
+#' site-specific shift is then estimated by the adjustment model. If
+#' `newdata` contains levels of `rm.term` that were seen in training, their
+#' fitted effects are still dropped, and with `adjust = TRUE` the shift is
+#' re-estimated from `newdata` as if they were a new batch.
 #'
-#' By default a \link[gamlss]{gamlss} fit is scored WITHOUT the original fitting
-#' data whenever possible: batch-baseline offsets are rebuilt from the parametric coefficients,
-#' the stored spline coefficients and interpolation functions, and the stored
-#' per-level random-effect BLUPs (levels unseen in the fit default to the
-#' population value 0). This is exact for `adjust=TRUE` (any fixed-factor baseline
-#' difference is absorbed by the adjustment model). Some \link[gamlss]{gamlss} smoother types
-#' (`cs()`, `ps()`, `ga()`/`s()`, ...) are not supported, so models with such smooths
-#' outside `rm.term` (which is dropped) need `traindata`. (This concerns only the \link[gamlss]{gamlss}
-#' method; \link[gamlss2]{gamlss2} fits predict their `s()`/`ga()` smooths without the
-#' original data natively.)
+#' The \link[gamlss]{gamlss} method predicts through \link[gamlss]{predict.gamlss},
+#' which refits smooth terms and so needs the original fitting data. It is found
+#' from the model's call, or can be passed as `traindata`. To score a
+#' \link[gamlss]{gamlss} fit without the original data, predict its parameters
+#' elsewhere and pass them as a `list` (see below).
 #'
 #' Lists of parameters can be provided as `object`. The list needs to have names `new`
 #' and/or `ref`, where parameters correspond to `newdata` and `refdata`
@@ -72,6 +61,10 @@
 #' `type="resid"` returns the residuals and `type="zscore"` returns z-scores.
 #' `type="quantile"` returns the quantile residuals (matching centile scores to
 #' an N(0,1) distribution). `type="parameter"` returns the fitted parameters.
+#' `type="logLik"` returns the log-likelihood of `newdata` under the scored
+#' parameters, summed over observations. `type="model"` returns the fitted
+#' adjustment model and requires `adjust=TRUE`. The latter two `type`s are
+#' currently implemented for the `gamlss2` and `list` methods only.
 #'
 #' @rdname predict_score
 #' @examples
@@ -109,10 +102,8 @@ predict_score.gamlss2 <-
 
     if (!is.null(rm.term) && !adjust) {
       warning("`rm.term` is set with `adjust = FALSE`: the '", rm.term, "' effect ",
-              "is removed but not re-estimated/batch-adjusted for the new data. For a random ",
-              "effect this sets it to the population mean (0); for a fixed factor ",
-              "it sets it to the reference level. We recommend using `adjust = TRUE` to estimate ",
-              "and apply a batch adjustment.")
+              "is removed but not re-estimated/batch-adjusted for the new data.\n",
+              "See predict_score() documentation details.")
     }
 
     if(object$family$family != "NO" & type == "zscore") {
@@ -135,7 +126,7 @@ predict_score.gamlss2 <-
     if (!is.null(rm.term)) {
       for (par in which.params) {
         oldlevels <- object$xlevels[[par]][[rm.term]]
-        newlevels <- setdiff(levels(newdata[[rm.term]]), oldlevels)
+        newlevels <- setdiff(.rm_levels(newdata, rm.term), oldlevels)
         object$xlevels[[par]][[rm.term]] <- c(oldlevels, newlevels)
         object$mf.xlevels[[rm.term]] <- c(oldlevels, newlevels)
       }
@@ -147,7 +138,7 @@ predict_score.gamlss2 <-
         refdata <- newdata
       } else {
         #confirm all newdata levels are in refdata
-        stopifnot("Not all levels of rm.term in newdata are present in refdata " = levels(newdata[[rm.term]]) %in% levels(refdata[[rm.term]]))
+        .check_ref_levels(newdata, refdata, rm.term)
       }
 
       # `rm.term` must be a single batch level shared by newdata and refdata for adjustment
@@ -174,8 +165,8 @@ predict_score.gamlss2 <-
       newdata <- cbind(newdata, pred)
 
       # Apply fit2 estimates (shifts to the original parameters) to newdata
-      # Note: fit2 does not include offsets in predict(fit2)
       shift <- predict(fit2, newdata = newdata, type = "link")
+      # Apply shift and offset
       params <- family(fit2)$map2par(pred + shift)
     } else {
       params <- predict(object, newdata = newdata, type = "parameter", terms = mterms)
@@ -207,10 +198,8 @@ predict_score.gamlss <-
 
     if (!is.null(rm.term) && !adjust) {
       warning("`rm.term` is set with `adjust = FALSE`: the '", rm.term, "' effect ",
-              "is removed but not re-estimated/batch-adjusted. For a random ",
-              "effect this sets it to the population mean (0); for a fixed factor ",
-              "it sets it to the reference level. Use `adjust = TRUE` to estimate ",
-              "and apply a batch adjustment.")
+              "is removed but not re-estimated/batch-adjusted for the new data.\n",
+              "See predict_score() documentation details.")
     }
 
     if(object$family[1] != "NO" & type == "zscore") {
@@ -232,7 +221,7 @@ predict_score.gamlss <-
       refdata <- newdata
     } else {
       #confirm all newdata levels are in refdata
-      stopifnot("Not all levels of rm.term in newdata are present in refdata " = levels(newdata[[rm.term]]) %in% levels(refdata[[rm.term]]))
+      .check_ref_levels(newdata, refdata, rm.term)
     }
 
     # Informative error for unseen levels of a NON-rm.term factor
@@ -254,27 +243,14 @@ predict_score.gamlss <-
       }
     }
 
-    ###NOTE: may make more sense to add option to override use_datafree by providing traindata -
-    # basically what im implementing now in gamlssTools, so you can compare datafree vs traindata outputs
-    use_datafree <- .datafree_eligible_gamlss(object, rm.term)
-      if (!use_datafree && is.null(traindata)) {
-      stop("This model has a kept smoother type (cs/ps/ga/s) that is not yet ",
-           "reconstructed data-free. Supply `traindata` (the original fitting ",
-           "data) to use the predict-based path.")
-    }
-
-    # Find rm.term in any moment and append unseen factor levels.
-    # Not needed for the data-free path (it sets a fixed-factor rm.term to its
-    # reference level directly), and appending levels there would misalign the
-    # design with coef(); so only run this for the predict-based path.
-    # A random effect (random(site)) never appears in *.xlevels, so the loop
-    # simply matches nothing and we proceed.
-    if (!is.null(rm.term) && !use_datafree) {
+    # Append unseen rm.term levels to each moment's xlevels so predict() accepts
+    # them. A random(site) term never appears in *.xlevels, so it matches nothing.
+    if (!is.null(rm.term)) {
       for (p in object$parameters) {
         slot <- paste0(p, ".xlevels")
         if (rm.term %in% names(object[[slot]])) {
           oldlevels <- object[[slot]][[rm.term]]
-          newlevels <- setdiff(levels(refdata[[rm.term]]), oldlevels)
+          newlevels <- setdiff(.rm_levels(refdata, rm.term), oldlevels)
           object[[slot]][[rm.term]] <- c(oldlevels, newlevels)
         }
       }
@@ -295,50 +271,31 @@ predict_score.gamlss <-
 
       # get offsets for refdata and fit adjustment model
       off_ref <- .pop_offset_gamlss(object, refdata, rm.term, object$parameters,
-                                    traindata, datafree = use_datafree)
+                                    traindata)
       refdata <- cbind(refdata, off_ref)   # add mu/sigma... columns for the offsets
       refdata$y <- refdata[[feat]]         # `newformula` LHS is `y`
       fit2 <- gamlss2::gamlss2(newformula, data = refdata, family = object$family[1])
 
       # get offsets for newdata (same computation on the observations to score)
       off_new <- .pop_offset_gamlss(object, newdata, rm.term, object$parameters,
-                                    traindata, datafree = use_datafree)
+                                    traindata)
       newdata <- cbind(newdata, off_new)
 
       # apply fit2 estimates, which are shifts to the original parameters
       shift <- predict(fit2, newdata = newdata, type = "link")
       params <- family(fit2)$map2par(off_new + shift)
     } else {
-      #no adjustment
-      pnames <- c("mu", "sigma", "nu", "tau")[which.params]
-      if (use_datafree) {
-        links <- setNames(lapply(pnames, function(pp)
-          .lp_nodata_gamlss(object, pp, newdata, drop.term = rm.term)), pnames)
-      } else {
-        mterms <- c("Intercept", setdiff(all.vars(formula(object)), c(feat, rm.term)))
-        links <- predictAll(object, newdata = newdata, type = "link", terms = mterms)[which.params]
-        names(links) <- pnames
-      }
-      params <- lapply(setNames(nm = pnames), function(x) {
-        link <- object[[paste0(x, ".link")]]
-        switch(
-          link,
-          "identity" = links[[x]],                       # inverse of identity link
-          "log" = exp(links[[x]]),                        # inverse of log link
-          "logit" = exp(links[[x]])/(1+exp(links[[x]]))   # inverse of logit link
-        )
-      })
-      # NOTE: here `params` is a named LIST (one element per parameter), whereas in
-      # the adjust=TRUE branch it is a matrix/data.frame from map2par(). That matters
-      # for the switch() below -- see the "resid"/"zscore" cases.
+      # No adjustment: every moment, with rm.term dropped as in the offsets above
+      pnames <- object$parameters
+      links <- as.list(.pop_offset_gamlss(object, newdata, rm.term, pnames, traindata))
+      # Inverse link per moment; a data.frame like map2par() returns above
+      params <- as.data.frame(lapply(setNames(nm = pnames), function(x)
+        gamlss.dist::make.link.gamlss(object[[paste0(x, ".link")]])$linkinv(links[[x]])))
     }
 
     switch(
       type,
       "cent" = do.call(get(paste0("p", object$family[1])), c(list(q = newdata[,feat]), params)),
-      # POTENTIAL BUG: params[,1] / params[,2] assume a matrix/data.frame. That
-      # holds in the adjust=TRUE branch, but in the adjust=FALSE branch params is a
-      # list, so params[,1] would error. "resid"/"zscore" with adjust=FALSE look broken.
       "resid" = newdata[,feat] - params[,1],                          # raw residual y - mu
       # quantile residuals: push the CDF value through qnorm() to get an N(0,1)-scale value.
       "quantile" = qnorm(do.call(get(paste0("p", object$family[1])), c(list(q = newdata[,feat]), params))),
@@ -397,7 +354,7 @@ predict_score.list <-
     # Same scoring switch as the gamlss2 method, using the trivial fit's family object.
     switch(
       type,
-      "cent" = fit$family$cdf(q = newdata[,feat], par = params),
+      "cent" = fit$family$cdf(y = newdata[,feat], par = params),
       "resid" = newdata[,feat] - params[,1],
       "zscore" = (newdata[,feat] - params[,1])/params[,2],
       "quantile" = fit$family$rqres(newdata[,feat], par = params),

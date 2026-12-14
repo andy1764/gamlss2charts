@@ -12,10 +12,11 @@ LazyData: true
 Depends: gamlss2
 Imports:
   Formula,
-  stats
+  gamlss.dist,
+  stats,
+  utils
 Suggests:
   gamlss,
-  gamlss.dist,
   gamlssTools,
   testthat (>= 3.0.0)
 Remotes:

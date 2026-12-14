@@ -65,3 +65,20 @@
     stop("Not all levels of rm.term in newdata are present in refdata: ",
          paste(miss, collapse = ", "))
 }
+
+# With adjust = TRUE, newdata and refdata must share one rm.term level: the
+# adjustment model estimates a single shift for that batch.
+.check_single_batch <- function(newdata, refdata, rm.term) {
+  if (is.null(rm.term)) return(invisible())
+  for (nm in c("newdata", "refdata"))
+    if (!rm.term %in% names(get(nm)))
+      stop("`rm.term` ('", rm.term, "') is not a column of ", nm, ".")
+  new_lv <- unique(as.character(newdata[[rm.term]]))
+  ref_lv <- unique(as.character(refdata[[rm.term]]))
+  if (length(new_lv) != 1L || length(ref_lv) != 1L || !identical(new_lv, ref_lv))
+    stop("with adjust = TRUE, `rm.term` ('", rm.term, "') must be a single ",
+         "batch level shared by newdata and refdata (the adjustment estimates ",
+         "one shift for that batch). newdata level(s): ",
+         paste(new_lv, collapse = ", "), "; refdata level(s): ",
+         paste(ref_lv, collapse = ", "), ".")
+}

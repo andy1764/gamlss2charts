@@ -86,7 +86,9 @@ names(params) <- c("mu", "sigma", "nu")
 
 # generate GMV (in units of 10,000 mm3) values from chart parameters
 newdat$GMV <- rGGalt(200, mu = exp(params$mu), sigma = exp(params$sigma), nu = params$nu)
-predict_score(list(new = params), newdata = newdat, feat = "GMV", family = GGalt) |> hist()
+# params are on the link scale; adjust mu and sigma, as the 2022 charts do
+predict_score(list(new = params), newdata = newdat, feat = "GMV", family = GGalt,
+              which.params = c("mu", "sigma")) |> hist()
 ```
 
 

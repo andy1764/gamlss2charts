@@ -11,12 +11,14 @@
 #' @param refdata Data frame containing reference observations, typically
 #'   healthy individuals. Can overlap with `newdata`. If NULL, uses newdata
 #' @param rm.term String indicating factor to remove from original model fit,
-#'   usually a batch variable (e.g. setting random effects to zero)
+#'   usually a batch variable (e.g. setting random effects to zero). Not used by
+#'   the `list` method, whose parameters should already exclude it.
 #' @param adjust Whether to fit adjustment parameters on the new data (e.g.
 #'   getting batch adjustments for a new site)
 #' @param which.params Parameters to adjust. If `NULL` (the default) AND
 #'  `newformula` is also `NULL`, defaults to the moments that contain
-#'  `rm.term`. Ignored if `newformula` is specified.
+#'  `rm.term`, or every moment if `rm.term` is `NULL`. Ignored if `newformula`
+#'  is specified.
 #' @param newformula If `adjust=TRUE`, adjustment fit uses this formula. If
 #'  `NULL` (recommended), it is derived automatically from `which.params` or
 #'  `rm.term`. If specified, overrides automatic generation. See Details.
@@ -24,6 +26,12 @@
 #' @param traindata Data originally used to fit `object` (`gamlss` method only).
 #'   Needed when \link[gamlss]{predict.gamlss} cannot find it from the model's
 #'   call, e.g. when the fit was made inside a function. See Details.
+#' @param feat Name of the outcome column in `newdata` and `refdata` (`list`
+#'   method only).
+#' @param family Distribution family of the supplied parameters, as a function,
+#'   family object or name, e.g. `GG`, `GG()` or `"GG"` (`list` method only).
+#' @param scale Scale of the supplied parameters: `"link"` (default) or
+#'   `"response"` (`list` method only). See Details.
 #'
 #' @return Vector of scores of length equal to number of rows in `newdata`
 #' @export
@@ -52,10 +60,16 @@
 #' \link[gamlss]{gamlss} fit without the original data, predict its parameters
 #' elsewhere and pass them as a `list` (see below).
 #'
-#' Lists of parameters can be provided as `object`. The list needs to have names `new`
-#' and/or `ref`, where parameters correspond to `newdata` and `refdata`
-#' respectively. `feat` and `family` need to be specified, and should match with
-#' the `newdata` and distribution used to fit the original parameters.
+#' Lists of parameters can be provided as `object`. `object$new` holds the
+#' parameters for `newdata`, and `object$ref` those for `refdata` (needed when
+#' `refdata` is given with `adjust=TRUE`). Each is a data frame or named list
+#' with one element per parameter of `family`, named as in the family (e.g.
+#' `mu`, `sigma`, `nu`), and one value per row of the matching data; other
+#' elements are ignored. Parameters are on the link scale by default; set
+#' `scale="response"` for parameters on their natural scale, such as the output
+#' of \link[gamlss]{predictAll}. **The parameters should already exclude the batch**
+#' **effect**, so the list method has no `rm.term`, and by default it adjusts every
+#' parameter.
 #'
 #' For `type="cent"`, this is called out-of-sample centile scoring.
 #' `type="resid"` returns the residuals and `type="zscore"` returns z-scores.
@@ -99,6 +113,8 @@ predict_score.gamlss2 <-
            rm.term = NULL, adjust = TRUE, which.params = NULL,
            newformula = NULL) {
     type = match.arg(type)
+    if (type == "model" && !adjust)
+      stop("type = \"model\" needs adjust = TRUE: no adjustment model is fit otherwise.")
 
     if (!is.null(rm.term) && !adjust) {
       warning("`rm.term` is set with `adjust = FALSE`: the '", rm.term, "' effect ",
@@ -141,17 +157,7 @@ predict_score.gamlss2 <-
         .check_ref_levels(newdata, refdata, rm.term)
       }
 
-      # `rm.term` must be a single batch level shared by newdata and refdata for adjustment
-      if (!is.null(rm.term)) {
-        new_lv <- unique(as.character(newdata[[rm.term]]))
-        ref_lv <- unique(as.character(refdata[[rm.term]]))
-        if (length(new_lv) != 1L || length(ref_lv) != 1L || !identical(new_lv, ref_lv))
-          stop("with adjust = TRUE, `rm.term` ('", rm.term, "') must be a single ",
-               "batch level shared by newdata and refdata (the adjustment estimates ",
-               "one shift for that batch). newdata level(s): ",
-               paste(new_lv, collapse = ", "), "; refdata level(s): ",
-               paste(ref_lv, collapse = ", "), ".")
-      }
+      .check_single_batch(newdata, refdata, rm.term)
 
       # Get offsets for refdata
       refdata$y <- refdata[[feat]]
@@ -257,17 +263,7 @@ predict_score.gamlss <-
     }
 
     if (adjust) {
-      # `rm.term` must be a single batch level shared by newdata and refdata for adjustment
-      if (!is.null(rm.term)) {
-        new_lv <- unique(as.character(newdata[[rm.term]]))
-        ref_lv <- unique(as.character(refdata[[rm.term]]))
-        if (length(new_lv) != 1L || length(ref_lv) != 1L || !identical(new_lv, ref_lv))
-          stop("with adjust = TRUE, `rm.term` ('", rm.term, "') must be a single ",
-               "batch level shared by newdata and refdata (the adjustment estimates ",
-               "one shift for that batch). newdata level(s): ",
-               paste(new_lv, collapse = ", "), "; refdata level(s): ",
-               paste(ref_lv, collapse = ", "), ".")
-      }
+      .check_single_batch(newdata, refdata, rm.term)
 
       # get offsets for refdata and fit adjustment model
       off_ref <- .pop_offset_gamlss(object, refdata, rm.term, object$parameters,
@@ -309,31 +305,48 @@ predict_score.gamlss <-
 predict_score.list <-
   function(object, newdata, refdata = NULL, feat, family,
            type = c("cent", "resid", "zscore", "quantile", "parameter", "logLik", "model"),
-           adjust = TRUE, rm.term = NULL,
-           newformula = y ~ offset(mu) | offset(sigma),
-           which.params = c("mu", "sigma")) {
+           adjust = TRUE,
+           newformula = NULL,
+           which.params = NULL,
+           scale = c("link", "response")) {
     type = match.arg(type)
+    scale = match.arg(scale)
+    if (type == "model" && !adjust)
+      stop("type = \"model\" needs adjust = TRUE: no adjustment model is fit otherwise.")
 
-    if(family != "NO" & type == "zscore") {
+    newdata$y <- newdata[[feat]]  # `newformula` LHS is `y`
+    # gamlss2 family object (map2par/cdf/rqres/pdf), as gamlss2() builds it
+    fam <- utils::getFromNamespace("complete_family", "gamlss2")(family)
+
+    if(fam$family != "NO" & type == "zscore") {
       warning("Z-scores may not be valid for families other than NO")
     }
 
-    which.params <- setNames(1:4, c("mu", "sigma", "nu", "tau"))[which.params]
-    if (is.null(refdata)) {
-      refdata <- newdata
-      pred2 <- object$new
-    } else {
-      pred2 <- object$ref
-    }
-
-    newdata$y <- newdata[[feat]]  # `y` columns for the trivial fit / offsets
-    refdata$y <- refdata[[feat]]
-    pred <- object$new            # supplied link-scale params for newdata
-    # Fit a trivial intercept-only model purely to obtain a family object exposing
-    # the $map2par / $cdf / $rqres helpers used below.
-    fit <- gamlss2::gamlss2(y ~ 1, data = newdata, family = family)
+    # reformat to df of link-scale params, one column per family parameter, in order
+    pred <- .list_params(object$new, fam, nrow(newdata), "new", scale)
 
     if (adjust) {
+      if (is.null(refdata)) {
+        if (!is.null(object$ref))
+          stop("`object$ref` is given but `refdata` is not: pass the reference data ",
+               "as `refdata`, or drop `object$ref`.")
+        refdata <- newdata
+        pred2 <- pred
+      } else {
+        refdata$y <- refdata[[feat]]
+        pred2 <- .list_params(object$ref, fam, nrow(refdata), "ref", scale)
+      }
+
+      # Default: adjust every moment, as the other methods do without rm.term;
+      # the rest are frozen with offset(p) - 1
+      if (is.null(which.params)) which.params <- fam$names
+      bad <- setdiff(which.params, fam$names)
+      if (length(bad))
+        stop("`which.params` has parameter(s) not in the ", fam$family, " family: ",
+             paste(bad, collapse = ", "), ".")
+      if (is.null(newformula))
+        newformula <- .build_adjust_formula(fam$names, which.params)
+
       # get offsets for refdata and fit adjustment model
       refdata <- cbind(refdata, pred2)
       fit2 <- gamlss2::gamlss2(newformula, data = refdata, family = family)
@@ -343,23 +356,21 @@ predict_score.list <-
 
       # apply fit2 estimates, which are shifts to the original parameters
       shift <- predict(fit2, newdata = newdata, type = "link")
-      shift[,-which.params] <- 0
-      # Same potential offset double-counting note as the other methods.
-      params <- fit2$family$map2par(pred + shift)
+      params <- fit2$family$map2par(pred + shift[names(pred)])
     } else {
       # No adjustment: map the supplied link-scale params straight to natural scale.
-      params <- fit$family$map2par(pred)
+      params <- fam$map2par(pred)
     }
 
-    # Same scoring switch as the gamlss2 method, using the trivial fit's family object.
+    # Same scoring switch as the gamlss2 method.
     switch(
       type,
-      "cent" = fit$family$cdf(y = newdata[,feat], par = params),
+      "cent" = fam$cdf(y = newdata[,feat], par = params),
       "resid" = newdata[,feat] - params[,1],
       "zscore" = (newdata[,feat] - params[,1])/params[,2],
-      "quantile" = fit$family$rqres(newdata[,feat], par = params),
+      "quantile" = fam$rqres(newdata[,feat], par = params),
       "parameter" = params,
-      "logLik" = sum(fit$family$pdf(newdata[,feat], par = params, log = TRUE)),
+      "logLik" = sum(fam$pdf(newdata[,feat], par = params, log = TRUE)),
       "model" = fit2
     )
   }

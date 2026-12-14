@@ -40,9 +40,9 @@ predict_score(object, ...)
   family,
   type = c("cent", "resid", "zscore", "quantile", "parameter", "logLik", "model"),
   adjust = TRUE,
-  rm.term = NULL,
-  newformula = y ~ offset(mu) | offset(sigma),
-  which.params = c("mu", "sigma")
+  newformula = NULL,
+  which.params = NULL,
+  scale = c("link", "response")
 )
 }
 \arguments{
@@ -57,14 +57,16 @@ healthy individuals. Can overlap with \code{newdata}. If NULL, uses newdata}
 \item{type}{Type of score to compute. See Details}
 
 \item{rm.term}{String indicating factor to remove from original model fit,
-usually a batch variable (e.g. setting random effects to zero)}
+usually a batch variable (e.g. setting random effects to zero). Not used by
+the \code{list} method, whose parameters should already exclude it.}
 
 \item{adjust}{Whether to fit adjustment parameters on the new data (e.g.
 getting batch adjustments for a new site)}
 
 \item{which.params}{Parameters to adjust. If \code{NULL} (the default) AND
 \code{newformula} is also \code{NULL}, defaults to the moments that contain
-\code{rm.term}. Ignored if \code{newformula} is specified.}
+\code{rm.term}, or every moment if \code{rm.term} is \code{NULL}. Ignored if \code{newformula}
+is specified.}
 
 \item{newformula}{If \code{adjust=TRUE}, adjustment fit uses this formula. If
 \code{NULL} (recommended), it is derived automatically from \code{which.params} or
@@ -73,6 +75,15 @@ getting batch adjustments for a new site)}
 \item{traindata}{Data originally used to fit \code{object} (\code{gamlss} method only).
 Needed when \link[gamlss]{predict.gamlss} cannot find it from the model's
 call, e.g. when the fit was made inside a function. See Details.}
+
+\item{feat}{Name of the outcome column in \code{newdata} and \code{refdata} (\code{list}
+method only).}
+
+\item{family}{Distribution family of the supplied parameters, as a function,
+family object or name, e.g. \code{GG}, \code{GG()} or \code{"GG"} (\code{list} method only).}
+
+\item{scale}{Scale of the supplied parameters: \code{"link"} (default) or
+\code{"response"} (\code{list} method only). See Details.}
 }
 \value{
 Vector of scores of length equal to number of rows in \code{newdata}
@@ -107,10 +118,16 @@ from the model's call, or can be passed as \code{traindata}. To score a
 \link[gamlss]{gamlss} fit without the original data, predict its parameters
 elsewhere and pass them as a \code{list} (see below).
 
-Lists of parameters can be provided as \code{object}. The list needs to have names \code{new}
-and/or \code{ref}, where parameters correspond to \code{newdata} and \code{refdata}
-respectively. \code{feat} and \code{family} need to be specified, and should match with
-the \code{newdata} and distribution used to fit the original parameters.
+Lists of parameters can be provided as \code{object}. \code{object$new} holds the
+parameters for \code{newdata}, and \code{object$ref} those for \code{refdata} (needed when
+\code{refdata} is given with \code{adjust=TRUE}). Each is a data frame or named list
+with one element per parameter of \code{family}, named as in the family (e.g.
+\code{mu}, \code{sigma}, \code{nu}), and one value per row of the matching data; other
+elements are ignored. Parameters are on the link scale by default; set
+\code{scale="response"} for parameters on their natural scale, such as the output
+of \link[gamlss]{predictAll}. \strong{The parameters should already exclude the batch}
+\strong{effect}, so the list method has no \code{rm.term}, and by default it adjusts every
+parameter.
 
 For \code{type="cent"}, this is called out-of-sample centile scoring.
 \code{type="resid"} returns the residuals and \code{type="zscore"} returns z-scores.

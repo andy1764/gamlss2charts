@@ -23,18 +23,19 @@
 
 suppressMessages(library(gamlss2))
 suppressMessages(library(gamlss))     # for the gamlss method + pNO()
-source("~/Desktop/BGD_Repos/gamlss2charts/R/gamlss2charts.R") #source edited versions
-if (!requireNamespace("gamlssTools", quietly = TRUE))
-  devtools::install_github("BGDlab/gamlssTools", build_vignettes = FALSE)
+devtools::load_all("~/Desktop/BGD_Repos/gamlss2charts")
+# if (!requireNamespace("gamlssTools", quietly = TRUE))
+#   devtools::install_github("BGDlab/gamlssTools", build_vignettes = FALSE)
 library(gamlssTools)
 
 ## ---- results table ---------------------------------------------------------
 ## record() logs the agreement between gold-standard (A) and out-of-sample (B)
 ## centiles for one condition/engine. Printed as a table at the very end.
 ## Columns: centile agreement (max_abs/mean_abs/cor) plus, when z-scores are
-## supplied, z-score agreement (z_max_abs/z_cor). zA = pred_og_centile()'s
-## $std_score on the gold-standard fit; zB = predict_score(type="quantile") on
-## the unseen-site fit.
+## supplied, z-score agreement (z_max_abs/z_cor). zA = gold-standard z-score
+## (gamlss: pred_og_centile()$std_score; gamlss2: qnorm(centile), since gamlssTools
+## can't score gamlss2 fits yet); zB = predict_score(type="quantile") on the
+## unseen-site fit.
 results <- data.frame(condition = character(), engine = character(),
                       max_abs = numeric(), mean_abs = numeric(), cor = numeric(),
                       z_max_abs = numeric(), z_cor = numeric(), n = integer())
@@ -81,14 +82,9 @@ unique(dat$site)
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ x + site | 1, family = NO, data = dat)
 parA2  <- predict(fitA2, newdata = new_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = new_dat$y, par = parA2)
-centA2b <- pred_og_centile(fitA2, new_dat) #gamlssTools method - confirm identical
-#add z-scores (gold-standard z = pred_og_centile()$std_score)
-centA2_z <- pred_og_centile(fitA2, dat, new.data = new_dat, get.std.scores = TRUE)$std_score
-#max diff
-max(abs(centA2 - centA2b))
-#cor
-cor(centA2, centA2b)
+centA2 <- fitA2$family$cdf(y = new_dat$y, par = parA2)
+# gold-standard z = qnorm(centile), same as pred_og_centile()$std_score
+centA2_z <- qnorm(centA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ x + site | 1, family = NO, data = train_dat)
@@ -159,14 +155,14 @@ max(abs(centA1 - centB3)) #does poorly as expected
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ x + site | x + site, family = NO, data = dat)
 parA2  <- predict(fitA2, newdata = new_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = new_dat$y, par = parA2)
+centA2 <- fitA2$family$cdf(y = new_dat$y, par = parA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ x + site | x + site, family = NO, data = train_dat)
 centB2 <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
                         type = "cent", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu) | offset(sigma), which.params = c("mu", "sigma"))
-centA2_z <- pred_og_centile(fitA2, dat, new.data = new_dat, get.std.scores = TRUE)$std_score
+centA2_z <- qnorm(centA2)
 centB2_z <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
                         type = "quantile", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu) | offset(sigma), which.params = c("mu", "sigma"))
@@ -212,14 +208,14 @@ cor(centA1, centB1)
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ s(x) + site | 1, family = NO, data = dat)
 parA2  <- predict(fitA2, newdata = new_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = new_dat$y, par = parA2)
+centA2 <- fitA2$family$cdf(y = new_dat$y, par = parA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ s(x) + site | 1, family = NO, data = train_dat)
 centB2 <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
                         type = "cent", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
-centA2_z <- pred_og_centile(fitA2, dat, new.data = new_dat, get.std.scores = TRUE)$std_score
+centA2_z <- qnorm(centA2)
 centB2_z <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
                         type = "quantile", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
@@ -260,65 +256,6 @@ cor(centA1, centB1)
 plot(centA1, centB1, main = "gamlss",  xlab = "A: siteNEW in model",
      ylab = "B: siteNEW unseen", pch = 16, col = "#00000055"); abline(0, 1, col = 2)
 
-
-## ============================================================================
-### REMOVE TRAIN DATA
-## ============================================================================
-
-## (A) original fit INCLUDES siteNEW -> gold-standard centiles
-fitA2  <- gamlss2(y ~ s(x) + site | 1, family = NO, data = dat)
-parA2  <- predict(fitA2, newdata = new_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = new_dat$y, par = parA2)
-centA2_z <- pred_og_centile(fitA2, dat, new.data = new_dat, get.std.scores = TRUE)$std_score
-
-## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
-train_dat2 <- train_dat
-fitB2  <- gamlss2(y ~ s(x) + site | 1, family = NO, data = train_dat2)
-rm(train_dat2)
-centB2 <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
-                        type = "cent", adjust = TRUE, rm.term = "site",
-                        newformula = y ~ offset(mu), which.params = "mu")
-centB2_z <- predict_score(fitB2, newdata = new_dat, refdata = new_dat,
-                          type = "quantile", adjust = TRUE, rm.term = "site",
-                          newformula = y ~ offset(mu), which.params = "mu")
-record("Remove train data", "gamlss2", centA2, centB2, centA2_z, centB2_z)
-
-#max diff
-max(abs(centA2 - centB2))
-#cor
-cor(centA2, centB2)
-
-plot(centA2, centB2, main = "gamlss2", xlab = "A: siteNEW in model",
-     ylab = "B: siteNEW unseen", pch = 16, col = "#00000055"); abline(0, 1, col = 2)
-
-## gamlss
-## (A) original fit INCLUDES siteNEW -> gold-standard centiles
-fitA1  <- gamlss(y ~ pb(x) + site, sigma.formula = ~1, family = NO, data = dat,
-                 trace = FALSE)
-pA1    <- predictAll(fitA1, newdata = new_dat)
-centA1 <- pNO(new_dat$y, mu = pA1$mu, sigma = pA1$sigma)
-centA1_z <- pred_og_centile(fitA1, dat, new.data = new_dat, get.std.scores = TRUE)$std_score
-
-## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
-train_dat2 <- train_dat
-fitB1  <- gamlss(y ~ pb(x) + site, sigma.formula = ~1, family = NO, data = train_dat2,
-                 trace = FALSE)
-rm(train_dat2)
-centB1 <- predict_score(fitB1, newdata = new_dat, refdata = new_dat,
-                        type = "cent", adjust = TRUE, rm.term = "site",
-                        newformula = y ~ offset(mu), which.params = "mu")
-centB1_z <- predict_score(fitB1, newdata = new_dat, refdata = new_dat,
-                          type = "quantile", adjust = TRUE, rm.term = "site",
-                          newformula = y ~ offset(mu), which.params = "mu")
-record("Remove train data", "gamlss", centA1, centB1, centA1_z, centB1_z)
-
-#max diff
-max(abs(centA1 - centB1))
-#cor
-cor(centA1, centB1)
-
-plot(centA1, centB1, main = "gamlss",  xlab = "A: siteNEW in model",
-     ylab = "B: siteNEW unseen", pch = 16, col = "#00000055"); abline(0, 1, col = 2)
 
 ## ============================================================================
 ### RANDOM BATCH EFFECTS
@@ -367,13 +304,6 @@ cor(centA1, centB1)
 plot(centA1, centB1, main = "gamlss",  xlab = "A: siteNEW in model",
      ylab = "B: siteNEW unseen", pch = 16, col = "#00000055"); abline(0, 1, col = 2)
 
-#does passing traindata make a difference?
-centB3 <- predict_score(fitB1, newdata = new_dat, refdata = new_dat,
-                        type = "cent", adjust = TRUE, rm.term = "site",
-                        newformula = y ~ offset(mu), which.params = "mu", traindata = train_dat)
-
-max(abs(centA1 - centB3)) #not really
-
 ## ============================================================================
 ### CASES & CONTROLS USING REF DATA
 ## ============================================================================
@@ -392,14 +322,14 @@ rownames(pt_dat) <- NULL
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ x + site | 1, family = NO, data = dat)
 parA2  <- predict(fitA2, newdata = pt_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = pt_dat$y, par = parA2)
+centA2 <- fitA2$family$cdf(y = pt_dat$y, par = parA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ x + site | 1, family = NO, data = train_dat)
 centB2 <- predict_score(fitB2, newdata = pt_dat, refdata = new_dat,
                         type = "cent", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
-centA2_z <- pred_og_centile(fitA2, dat, new.data = pt_dat, get.std.scores = TRUE)$std_score
+centA2_z <- qnorm(centA2)
 centB2_z <- predict_score(fitB2, newdata = pt_dat, refdata = new_dat,
                         type = "quantile", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
@@ -462,14 +392,15 @@ gg_train_dat <- droplevels(subset(gg_dat, site != "siteNEW"))   # only the "know
 ## gamlss2
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ x + site, family = GG, data = gg_dat)
-centA2 <- pred_og_centile(fitA2, gg_dat, new.data = gg_new_dat)
+parA2  <- predict(fitA2, newdata = gg_new_dat, type = "parameter")
+centA2 <- fitA2$family$cdf(y = gg_new_dat$y, par = parA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ x + site | 1, family = GG, data = gg_train_dat)
 centB2 <- predict_score(fitB2, newdata = gg_new_dat, refdata = gg_new_dat,
                         type = "cent", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
-centA2_z <- pred_og_centile(fitA2, gg_dat, new.data = gg_new_dat, get.std.scores = TRUE)$std_score
+centA2_z <- qnorm(centA2)
 centB2_z <- predict_score(fitB2, newdata = gg_new_dat, refdata = gg_new_dat,
                         type = "quantile", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
@@ -532,14 +463,14 @@ small_train_dat <- droplevels(subset(small_dat, site != "siteNEW"))   # only the
 ## (A) original fit INCLUDES siteNEW -> gold-standard centiles
 fitA2  <- gamlss2(y ~ x + site | 1, family = NO, data = small_dat)
 parA2  <- predict(fitA2, newdata = small_new_dat, type = "parameter")
-centA2 <- fitA2$family$cdf(q = small_new_dat$y, par = parA2)
+centA2 <- fitA2$family$cdf(y = small_new_dat$y, par = parA2)
 
 ## (B) original fit EXCLUDES siteNEW -> treat siteNEW as an unseen site
 fitB2  <- gamlss2(y ~ x + site | 1, family = NO, data = small_train_dat)
 centB2 <- predict_score(fitB2, newdata = small_new_dat, refdata = small_new_dat,
                         type = "cent", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
-centA2_z <- pred_og_centile(fitA2, small_dat, new.data = small_new_dat, get.std.scores = TRUE)$std_score
+centA2_z <- qnorm(centA2)
 centB2_z <- predict_score(fitB2, newdata = small_new_dat, refdata = small_new_dat,
                         type = "quantile", adjust = TRUE, rm.term = "site",
                         newformula = y ~ offset(mu), which.params = "mu")
@@ -581,7 +512,7 @@ cor(centA1, centB1)
 ## fit) are generated once and held fixed; only the siteNEW draw changes per seed.
 ## NOTE: each (seed, n) refits the gold-standard BCTo random-effect model, so this
 ## is the slow section -- lower `sweep_seeds` for a quicker look.
-sweep_seeds <- 1:6
+sweep_seeds <- 1:10
 n_grid      <- c(25, 50, 75, 100)
 train_sites <- c("site1", "site2", "site3", "site4", "site5", "site6")
 train_n     <- c(site1 = 100, site2 = 400, site3 = 200, site4 = 50, site5 = 500, site6 = 300)
@@ -600,7 +531,7 @@ set.seed(1)
 real_train_dat <- do.call(rbind, lapply(train_sites,
                                         function(s) gen_site(s, train_n[[s]], train_shift[[s]])))
 real_train_dat$site <- factor(real_train_dat$site)
-real_fitB <- gamlss(y ~ pb(x) + z + random(site), sigma.formula = ~pb(x) + z + random(site),
+real_fitB <- gamlss(y ~ pb(x) + pvc(x, z) + z + random(site), sigma.formula = ~pb(x) + z + random(site),
                     family = BCTo, data = real_train_dat, trace = FALSE)
 
 # per-(seed, n) A-vs-B agreement. For each seed the largest siteNEW sample is
@@ -612,7 +543,7 @@ sweep <- do.call(rbind, lapply(sweep_seeds, function(sd) {
     full_dat <- rbind(real_train_dat, big[seq_len(n_new), ]); full_dat$site <- factor(full_dat$site)
     new_dat  <- droplevels(subset(full_dat, site == "siteNEW"))
     ## (A) gold standard: fit INCLUDES siteNEW
-    fitA1  <- gamlss(y ~ pb(x) + z + random(site), sigma.formula = ~pb(x) + z + random(site),
+    fitA1  <- gamlss(y ~ pb(x) + pvc(x, z) + z + random(site), sigma.formula = ~pb(x) + z + random(site),
                      family = BCTo, data = full_dat, trace = FALSE)
     centA1 <- pred_og_centile(fitA1, full_dat, new.data = new_dat)
     centA1_z <- pred_og_centile(fitA1, full_dat, new.data = new_dat, get.std.scores = TRUE)$std_score

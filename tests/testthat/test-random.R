@@ -10,6 +10,7 @@ test_that("gamlss random(site) is supported and matches the gold standard", {
 
   fitB <- gamlss(y ~ x + random(site), sigma.formula = ~1, family = NO, data = d$train, trace = FALSE)
   centB <- predict_score(fitB, d$new, d$new, type = "cent", adjust = TRUE, rm.term = "site",
-                         newformula = y ~ offset(mu), which.params = "mu")
+                         newformula = y ~ offset(mu), which.params = "mu",
+                         traindata = d$train)
   expect_agree(centA, centB)
 })
